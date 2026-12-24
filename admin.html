@@ -78,27 +78,41 @@
 
     <script>
         // نظام الحماية
-        const password = prompt("يرجى إدخال كلمة سر المدير للدخول:");
-        if (password !== "ruwaad2026") {
-            alert("كلمة سر خاطئة!");
-            window.location.href = "index.html";
+        // كلمة السر يتحقق منها السيرفر، وما تنحفظ بالكود
+        const API = 'http://localhost:3000/api/admin';
+        const password = prompt("يرجى إدخال كلمة سر المدير للدخول:") || '';
+
+        async function adminFetch(path, options = {}) {
+            const res = await fetch(API + path, {
+                ...options,
+                headers: { ...options.headers, Authorization: 'Bearer ' + encodeURIComponent(password) }
+            });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                const err = new Error(body.error || 'خطأ بالسيرفر');
+                err.status = res.status;
+                throw err;
+            }
+            return res.json();
+        }
+
+        // textContent يمنع تشغيل أي كود HTML يرسله زائر داخل رسالة
+        function addRow(tbody, values) {
+            const tr = tbody.insertRow();
+            values.forEach(v => { tr.insertCell().textContent = v ?? ''; });
+            return tr;
         }
 
         // 1. جلب رسائل الزبائن (Contact Form)
         async function loadMessages() {
             try {
-                const response = await fetch('http://localhost:3000/api/admin/messages');
-                const messages = await response.json();
+                const messages = await adminFetch('/messages');
                 const tbody = document.querySelector('#messagesTable tbody');
                 tbody.innerHTML = '';
 
                 messages.forEach(msg => {
-                    tbody.innerHTML += `<tr>
-                        <td><b>${msg.name}</b></td>
-                        <td>${msg.email}</td>
-                        <td>${msg.message}</td>
-                        <td>${new Date(msg.date).toLocaleString('ar-EG')}</td>
-                    </tr>`;
+                    const tr = addRow(tbody, [msg.name, msg.email, msg.message, new Date(msg.date).toLocaleString('ar-EG')]);
+                    tr.cells[0].style.fontWeight = 'bold';
                 });
             } catch (err) { console.error("خطأ في جلب الرسائل"); }
         }
@@ -106,19 +120,17 @@
         // 2. جلب سجلات الشات
         async function loadLogs() {
             try {
-                const response = await fetch('http://localhost:3000/api/admin/logs');
-                const logs = await response.json();
+                const logs = await adminFetch('/logs');
                 const tbody = document.querySelector('#logsTable tbody');
                 tbody.innerHTML = '';
 
                 logs.forEach(log => {
-                    tbody.innerHTML += `<tr>
-                        <td>${log.query}</td>
-                        <td class="${log.hasAnswer ? 'status-ok' : 'status-fail'}">
-                            ${log.hasAnswer ? '✅ تمت الإجابة' : '❌ لم يفهم'}
-                        </td>
-                        <td>${new Date(log.timestamp).toLocaleString('ar-EG')}</td>
-                    </tr>`;
+                    const tr = addRow(tbody, [
+                        log.query,
+                        log.hasAnswer ? '✅ تمت الإجابة' : '❌ لم يفهم',
+                        new Date(log.timestamp).toLocaleString('ar-EG')
+                    ]);
+                    tr.cells[1].className = log.hasAnswer ? 'status-ok' : 'status-fail';
                 });
             } catch (err) { console.error("خطأ في جلب السجلات"); }
         }
@@ -133,13 +145,14 @@
 
             const patterns = patternsRaw.split(',').map(p => p.trim());
 
-            const res = await fetch('http://localhost:3000/api/admin/add-data', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ tag, patterns, response: responseText })
-            });
-
-            const data = await res.json();
+            let data;
+            try {
+                data = await adminFetch('/add-data', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tag, patterns, response: responseText })
+                });
+            } catch (err) { return alert('❌ ' + err.message); }
             alert(data.message);
             document.getElementById('tag').value = '';
             document.getElementById('patterns').value = '';
@@ -147,8 +160,12 @@
         }
 
         // تحميل كل شيء عند الفتح
-        loadMessages();
-        loadLogs();
+        adminFetch('/logs')
+            .then(() => { loadMessages(); loadLogs(); })
+            .catch(err => {
+                alert('❌ ' + err.message);
+                if (err.status === 401) window.location.href = 'index.html';
+            });
     </script>
 </body>
 </html>

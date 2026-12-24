@@ -1,3 +1,5 @@
+require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express'); 
 const path = require('path');
 const mongoose = require('mongoose');
@@ -10,7 +12,7 @@ app.use(cors());
 app.use(express.json());
 
 // 1. الاتصال بقاعدة البيانات
-const dbURI = "mongodb://baqerabd25031_db_user:eVC61tJdL5fNvfhF@ac-33chwos-shard-00-00.rcjeshr.mongodb.net:27017,ac-33chwos-shard-00-01.rcjeshr.mongodb.net:27017,ac-33chwos-shard-00-02.rcjeshr.mongodb.net:27017/?ssl=true&replicaSet=atlas-tfvav7-shard-0&authSource=admin&appName=Cluster0"; 
+const dbURI = process.env.MONGODB_URI; 
 
 // تحسين بسيط للاتصال ليتناسب مع السيرفرليس
 mongoose.connect(dbURI)
@@ -41,8 +43,8 @@ const UserQueryLog = mongoose.model("UserQueryLog", {
 const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
-        user: 'baqer.abd25031@coai.uobaghdad.edu.iq',
-        pass: 'Lulh ocoy nobt levw' 
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS 
     }
 });
 
@@ -73,8 +75,8 @@ app.post('/api/contact', async (req, res) => {
         const newMessage = new Message({ name, email, message });
         await newMessage.save();
         const mailOptions = {
-            from: 'baqer.abd25031@coai.uobaghdad.edu.iq',
-            to: 'baqer.abd25031@coai.uobaghdad.edu.iq',
+            from: process.env.EMAIL_USER,
+            to: process.env.EMAIL_USER,
             subject: `🚀 طلب جديد: ${name}`,
             text: `الاسم: ${name}\nالإيميل: ${email}\nالرسالة: ${message}`
         };
@@ -86,6 +88,25 @@ app.post('/api/contact', async (req, res) => {
 });
 
 // --- أبواب لوحة التحكم (Admin) ---
+// كل روابط /api/admin تحتاج كلمة سر المدير، والتحقق يصير بالسيرفر
+const sha256 = (value) => crypto.createHash('sha256').update(value).digest();
+
+app.use('/api/admin', (req, res, next) => {
+    const expected = process.env.ADMIN_PASSWORD;
+    if (!expected) return res.status(503).json({ error: "ADMIN_PASSWORD غير مضبوطة على السيرفر" });
+
+    const header = req.get('authorization') || '';
+    let given = '';
+    try {
+        given = header.startsWith('Bearer ') ? decodeURIComponent(header.slice(7)) : '';
+    } catch (err) { /* ترميز غير صالح: يُعامل ككلمة سر خاطئة */ }
+
+    if (!crypto.timingSafeEqual(sha256(given), sha256(expected))) {
+        return res.status(401).json({ error: "كلمة السر غير صحيحة" });
+    }
+    next();
+});
+
 app.get('/api/admin/logs', async (req, res) => {
     try {
         const logs = await UserQueryLog.find().sort({ timestamp: -1 }).limit(50);
